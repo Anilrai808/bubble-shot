@@ -1,0 +1,99 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Bubble Shot</title>
+<style>*{margin:0;box-sizing:border-box;user-select:none}body{background:linear-gradient(160deg,#1b1147,#10406b 60%,#0e6b6b);display:flex;justify-content:center;align-items:center;height:100vh;height:100dvh;overflow:hidden}canvas{touch-action:none;position:fixed;inset:0;width:100%;height:100%}
+.sky i{position:fixed;bottom:-80px;width:var(--s);height:var(--s);left:var(--x);border-radius:50%;background:radial-gradient(circle at 30% 30%,#fff9,#fff1 30%,#8fd3ff22 70%,#fff4);animation:up var(--t) linear infinite}
+#full{position:fixed;top:10px;right:10px;font:700 14px system-ui;color:#fff;background:#0008;border:1px solid #fff5;border-radius:10px;padding:9px 12px;cursor:pointer}
+@keyframes up{to{transform:translateY(-120vh)}}
+@media(prefers-reduced-motion:reduce){.sky{display:none}}</style></head><body>
+<button id="full">Full screen</button>
+<div class="sky"><i style="--s:60px;--x:6%;--t:17s"></i><i style="--s:30px;--x:18%;--t:11s"></i><i style="--s:90px;--x:78%;--t:23s"></i><i style="--s:40px;--x:90%;--t:14s"></i><i style="--s:24px;--x:68%;--t:9s"></i></div>
+<canvas id="c" width="360" height="600"></canvas>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+const R=20,H=34.6,COL=['#e5484d','#ffb224','#30a46c','#3e8bff','#b065e8'];
+let N=9,W=360,HH=600,FLOOR=480,SX=180,SY=550,K=1,OX=0,OY=0;
+// the board takes the shape of the screen
+function shape(){const a=innerWidth/innerHeight;
+  if(a>.6){HH=600;N=Math.min(40,Math.floor(600*a/(2*R)))}else{N=9;HH=360/a}
+  W=N*2*R;SX=W/2;SY=HH-50;FLOOR=HH-120}
+function fit(){const d=Math.min(2,devicePixelRatio||1);cv.width=innerWidth*d;cv.height=innerHeight*d;
+  if(state=='start')shape();
+  const k=Math.min(innerWidth/W,innerHeight/HH);OX=(innerWidth-W*k)/2;OY=(innerHeight-HH*k)/2;K=k;
+  g.setTransform(k*d,0,0,k*d,OX*d,OY*d)}
+const fb=document.getElementById('full');
+fb.onclick=()=>{fb.blur();const d=document.documentElement;document.fullscreenElement?document.exitFullscreen():d.requestFullscreen?.()};
+addEventListener('resize',fit);
+let grid,shot,cur,next,aim,score,misses,state='start',shift,pops=[],best=0;
+try{best=+localStorage.getItem('phoka_best')||0}catch(e){}
+const odd=r=>(r+shift)%2, px=(r,c)=>R+c*2*R+(odd(r)?R:0), py=r=>R+r*H, width=r=>odd(r)?N-1:N;
+const rand=a=>a[Math.random()*a.length|0];
+const row=r=>Array.from({length:width(r)},()=>Math.random()*5|0);
+function colors(){const s=[...new Set(grid.flat().filter(x=>x!=null))];return s.length?s:[0]}
+function reset(){state='play';shape();fit();shift=0;grid=[];for(let r=0;r<6;r++)grid.push(row(r));cur=rand(colors());next=rand(colors());shot=null;score=0;misses=0;aim=-Math.PI/2;pops=[];state='play'}
+function near(r,c){const d=odd(r)?1:0;return[[r,c-1],[r,c+1],[r-1,c-1+d],[r-1,c+d],[r+1,c-1+d],[r+1,c+d]].filter(([a,b])=>a>=0&&b>=0&&b<width(a))}
+const at=(r,c)=>grid[r]?.[c];
+function flood(starts,ok){const seen=new Set(),q=[...starts];for(const p of q){const k=p.join();if(seen.has(k))continue;seen.add(k);for(const[a,b]of near(...p))if(at(a,b)!=null&&ok(a,b))q.push([a,b])}return[...seen].map(k=>k.split(',').map(Number))}
+function burst([r,c]){pops.push({x:px(r,c),y:py(r),c:at(r,c),t:1});grid[r][c]=null}
+function land(){
+  let best_=null,d=1e9;
+  for(let r=0;r<=grid.length;r++)for(let c=0;c<width(r);c++){
+    if(at(r,c)!=null||!(r==0||near(r,c).some(([a,b])=>at(a,b)!=null)))continue;
+    const q=(px(r,c)-shot.x)**2+(py(r)-shot.y)**2;if(q<d){d=q;best_=[r,c]}}
+  const[r,c]=best_,col=shot.c;while(grid.length<=r)grid.push(Array(width(grid.length)).fill(null));
+  grid[r][c]=col;shot=null;
+  const same=flood([[r,c]],(a,b)=>at(a,b)==col);
+  if(same.length>=3){
+    same.forEach(burst);score+=same.length*10;
+    // anything no longer hanging from the top falls
+    const top=(grid[0]||[]).map((v,i)=>v!=null?[0,i]:null).filter(Boolean);
+    const held=new Set(flood(top,()=>true).map(String));
+    grid.forEach((line,a)=>line.forEach((v,b)=>{if(v!=null&&!held.has(String([a,b]))){burst([a,b]);score+=20}}));
+  }else if(++misses%5==0){shift^=1;grid.unshift(row(0))}
+  while(grid.length&&grid.at(-1).every(v=>v==null))grid.pop();
+  if(!grid.length)end('win');else if(py(grid.length-1)+R>FLOOR)end('lose');
+  if(!colors().includes(next))next=rand(colors());
+}
+function end(s){state=s;if(score>best){best=score;try{localStorage.setItem('phoka_best',best)}catch(e){}}}
+function fire(){if(state!='play'||shot)return;shot={x:SX,y:SY,vx:Math.cos(aim)*720,vy:Math.sin(aim)*720,c:cur};cur=next;next=rand(colors())}
+function point(e){const x=(e.clientX-OX)/K,y=(e.clientY-OY)/K;aim=Math.max(-Math.PI+.2,Math.min(-.2,Math.atan2(Math.min(y,SY-1)-SY,x-SX)))}
+cv.onpointerdown=e=>{if(state!='play'){reset();return}point(e)};
+cv.onpointermove=point;
+cv.onpointerup=e=>{point(e);fire()};
+addEventListener('keydown',e=>{if(e.code=='ArrowLeft')aim=Math.max(-Math.PI+.2,aim-.05);if(e.code=='ArrowRight')aim=Math.min(-.2,aim+.05);if(e.code=='Space'){e.preventDefault();state=='play'?fire():reset()}});
+function ball(x,y,c,r=R-1){
+  const sh=g.createRadialGradient(x-r*.35,y-r*.4,r*.1,x,y,r);
+  sh.addColorStop(0,'#fff');sh.addColorStop(.25,COL[c]);sh.addColorStop(.8,COL[c]);sh.addColorStop(1,'#0006');
+  g.fillStyle=COL[c];g.beginPath();g.arc(x,y,r,0,7);g.fill();g.fillStyle=sh;g.fill();
+  g.fillStyle='#fffb';g.beginPath();g.ellipse(x-r*.34,y-r*.42,r*.24,r*.14,-.6,0,7);g.fill();
+}
+function splash(p){g.fillStyle=COL[p.c];g.globalAlpha=p.t;
+  for(let i=0;i<8;i++){const d=(1-p.t)*44,a=i*.785;g.beginPath();g.arc(p.x+Math.cos(a)*d,p.y+Math.sin(a)*d+(1-p.t)**2*60,4*p.t+1,0,7);g.fill()}
+  g.globalAlpha=1}
+function text(t,y,s=18,col='#fff',x=W/2){g.fillStyle=col;g.font=`800 ${s}px system-ui`;g.textAlign='center';g.fillText(t,x,y)}
+function step(dt){
+  if(shot)for(let i=0;i<4&&shot;i++){
+    shot.x+=shot.vx*dt/4;shot.y+=shot.vy*dt/4;
+    if(shot.x<R||shot.x>W-R){shot.vx*=-1;shot.x=Math.max(R,Math.min(W-R,shot.x))}
+    if(shot.y<=R||grid.some((l,r)=>l.some((v,c)=>v!=null&&(px(r,c)-shot.x)**2+(py(r)-shot.y)**2<(R*1.7)**2)))land();
+  }
+}
+let last=0;
+function frame(now){
+  const dt=Math.min(.033,(now-last)/1000);last=now;
+  g.clearRect(-W,-HH,3*W,3*HH);
+  if(state=='start'){text('Bubble Shot',240,40,'#ffb224');text('Match 3 or more of one colour',290);text('Tap to start',340,22)}
+  else{
+    step(dt);
+    grid.forEach((l,r)=>l.forEach((v,c)=>v!=null&&ball(px(r,c),py(r),v)));
+    pops=pops.filter(p=>(p.t-=dt*3)>0);for(const p of pops)splash(p);
+    g.strokeStyle='#ff6b6b88';g.beginPath();g.moveTo(0,FLOOR);g.lineTo(W,FLOOR);g.stroke();
+    g.fillStyle='#fff8';for(let i=1;i<7;i++){let x=SX+Math.cos(aim)*i*28;const y=SY+Math.sin(aim)*i*28;if(x<R)x=2*R-x;if(x>W-R)x=2*(W-R)-x;g.beginPath();g.arc(x,y,3,0,7);g.fill()}
+    g.shadowColor=COL[cur];g.shadowBlur=24;ball(SX,SY,cur,R+2);g.shadowBlur=0;ball(SX+62,SY+14,next,12);text('Next',SY+42,12,'#aab',SX+62);
+    if(shot)ball(shot.x,shot.y,shot.c);
+    text('Score '+score,HH-55,18,'#fff',60);text('Best '+best,HH-28,14,'#aab',60);
+    if(state!='play'){g.fillStyle='#10233fdd';g.fillRect(-W,200,3*W,170);text(state=='win'?'You cleared it!':'Game over',260,32,'#ffb224');text('Score '+score,300);text('Tap to play again',340)}
+  }
+  requestAnimationFrame(frame);
+}
+fit();requestAnimationFrame(frame);
+</script></body></html>
